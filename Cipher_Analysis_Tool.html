@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Data Detectives – Cipher Analysis Tool</title>
+<style>
+:root{font-family:Arial,Helvetica,sans-serif;color:#202938;background:#f4f6f9}
+*{box-sizing:border-box}
+body{max-width:1180px;margin:28px auto;padding:0 18px}
+h1{margin:0 0 6px}
+h2{font-size:1.15rem;margin:0 0 14px}
+.help,.muted{color:#5e6877;font-size:.92rem}
+.panel{background:#fff;border:1px solid #dce2ea;border-radius:12px;padding:20px;margin:16px 0;box-shadow:0 2px 8px #14213d0b}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.field{display:flex;flex-direction:column;gap:7px}
+label{font-weight:650}
+input,select,textarea,button{font:inherit}
+input[type=text],input[type=number],select,textarea{border:1px solid #bdc7d4;border-radius:7px;padding:10px;width:100%;background:#fff}
+textarea{min-height:135px;resize:vertical;line-height:1.45}
+button{border:0;border-radius:7px;padding:10px 15px;cursor:pointer;background:#2457a7;color:#fff;font-weight:650}
+button.secondary{background:#e8edf4;color:#233044}
+button:disabled{opacity:.5;cursor:not-allowed}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
+.status{padding:10px 12px;border-radius:7px;margin-top:12px;display:none;white-space:pre-wrap}
+.status.error{display:block;background:#fff0f0;color:#9b1c1c;border:1px solid #f2caca}
+.status.ok{display:block;background:#eef9f0;color:#17632b;border:1px solid #ccebd2}
+.table-wrap{overflow:auto;max-height:380px;border:1px solid #e1e6ed;border-radius:8px;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{padding:8px 10px;border-bottom:1px solid #e7ebf0;text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:#edf1f6;z-index:1}
+td input{width:auto}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:700px){.two{grid-template-columns:1fr}}
+canvas{width:100%;height:320px;border:1px solid #e1e6ed;border-radius:8px}
+.small{font-size:.86rem}
+.pill{display:inline-block;padding:4px 8px;background:#edf2fa;border-radius:20px;font-size:.8rem;color:#29466f}
+.hint{background:#f6f8fb;padding:10px;border-radius:8px;color:#4b5563;font-size:.88rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<h1>Cipher Analysis Tool</h1>
+<p class="help">Encrypt and decrypt communication records using Vigenère, AES-256-GCM and ROT13. Supports DD1 and DD2 record formats, CSV/TXT uploads and pasted text.</p>
+
+<section class="panel">
+<h2>1. Load data</h2>
+<div class="grid">
+<div class="field">
+<label for="fileInput">Upload CSV or TXT</label>
+<input type="file" id="fileInput" accept=".csv,.txt,text/csv,text/plain">
+</div>
+<div class="field">
+<label for="messageColumn">CSV message column</label>
+<select id="messageColumn" disabled>
+<option>Upload a CSV first</option>
+</select>
+</div>
+</div>
+
+<div class="field" style="margin-top:14px">
+<label for="inputText">Or type / paste text</label>
+<textarea id="inputText" placeholder="Enter a message, DD1 record or DD2 record..."></textarea>
+</div>
+
+<div id="csvArea" hidden>
+<p class="muted small">Select the CSV records to process. Original columns and MessageIDs are retained in the exported file.</p>
+<div class="actions">
+<button type="button" class="secondary" id="selectAllRows">Select all rows</button>
+<button type="button" class="secondary" id="selectNoRows">Select no rows</button>
+<span id="rowCount" class="pill"></span>
+</div>
+<div class="table-wrap">
+<table id="csvTable"></table>
+</div>
+</div>
+</section>
+
+<section class="panel">
+<h2>2. Cipher and format settings</h2>
+<div class="grid">
+<div class="field">
+<label for="cipher">Cipher</label>
+<select id="cipher">
+<option value="Vigenere">Vigenère</option>
+<option value="AES-256-GCM">AES-256-GCM</option>
+<option value="ROT13">ROT13</option>
+</select>
+</div>
+
+<div class="field">
+<label for="action">Action</label>
+<select id="action">
+<option>Encrypt</option>
+<option>Decrypt</option>
+</select>
+</div>
+
+<div class="field">
+<label for="recordFormat">Record format</label>
+<select id="recordFormat">
+<option value="auto">Auto-detect on decrypt / Standard on encrypt</option>
+<option value="DD1">DD1 (Vigenère prefix)</option>
+<option value="DD2">DD2 (AES record)</option>
+<option value="standard">Standard cipher output</option>
+</select>
+</div>
+
+<div class="field" id="keyField">
+<label for="key">Key</label>
+<input type="text" id="key" autocomplete="off" spellcheck="false" placeholder="Enter cipher key">
+</div>
+
+<div class="field" id="messageIdField" hidden>
+<label for="messageId">MessageID for DD2 encryption</label>
+<input type="text" id="messageId" placeholder="e.g. MANUAL">
+</div>
+
+<div class="field" id="aadField" hidden>
+<label for="aadMode">AES-GCM Additional Authenticated Data (AAD)</label>
+<select id="aadMode">
+<option value="none">None</option>
+<option value="messageId">MessageID</option>
+<option value="dd2MessageId">DD2.MessageID</option>
+</select>
+</div>
+</div>
+
+<p class="hint" id="cipherHint">Vigenère advances the repeating keyword on letters only and preserves punctuation and case. DD1 records use the prefix DD1:.</p>
+
+<div class="actions">
+<button type="button" id="processBtn">Process</button>
+<button type="button" class="secondary" id="copyBtn">Copy result</button>
+<button type="button" class="secondary" id="clearBtn">Clear</button>
+<button type="button" class="secondary" id="downloadTxtBtn">Download TXT</button>
+<button type="button" class="secondary" id="downloadCsvBtn" disabled>Download processed CSV</button>
+</div>
+<div id="status" class="status" role="status" aria-live="polite"></div>
+</section>
+
+<section class="panel">
+<h2>3. Original text and result</h2>
+<div class="two">
+<div class="field">
+<label for="originalView">Original text</label>
+<textarea id="originalView" readonly placeholder="Original text appears here."></textarea>
+</div>
+<div class="field">
+<label for="outputText">Processed result</label>
+<textarea id="outputText" readonly placeholder="Processed result appears here."></textarea>
+</div>
+</div>
+</section>
+
+<section class="panel">
+<h2>4. Vigenère letter-frequency comparison</h2>
+<p class="muted small">A–Z letter percentages before and after Vigenère encryption. The chart updates after a successful Vigenère operation.</p>
+<canvas id="frequencyChart" width="1100" height="320" aria-label="Bar chart comparing A to Z letter percentages before and after Vigenere encryption"></canvas>
+</section>
+
+<script>
+'use strict';
+
+const $ = id => document.getElementById(id);
+
+let csvRows = null;
+let csvHeaders = null;
+let csvFileName = 'processed.csv';
+let lastCsvOutput = null;
+
+function showStatus(message, type = 'ok') {
+const el = $('status');
+el.textContent = message;
+el.className = 'status ' + type;
+}
+
+function clearStatus() {
+$('status').className = 'status';
+$('status').textContent = '';
+}
+
+function bytesToHex(bytes) {
+return [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex) {
+if (!/^(?:[0-9a-fA-F]{2})+$/.test(hex)) {
+throw new Error('Invalid hexadecimal value.');
+}
+return Uint8Array.from(hex.match(/.{2}/g), x => parseInt(x, 16));
+}
+
+function toBase64Url(bytes) {
+let binary = '';
+for (const b of bytes) binary += String.fromCharCode(b);
+return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/,'');
+}
+
+function fromBase64Url(value) {
+if (!/^[A-Za-z0-9_-]*$/.test(value)) {
+throw new Error('DD2 ciphertext is not valid Base64URL.');
+}
+let s = value.replace(/-/g, '+').replace(/_/g, '/');
+while (s.length % 4) s += '=';
+let binary;
+try {
+binary = atob(s);
+} catch {
+throw new Error('DD2 ciphertext has invalid Base64URL data.');
+}
+return Uint8Array.from(binary, c => c.charCodeAt(0));
+}
+
+function bytesToBase64(bytes) {
+let s = '';
+for (const b of bytes) s += String.fromCharCode(b);
+return btoa(s);
+}
+
+function base64ToBytes(value) {
+let s;
+try {
+s = atob(value);
+} catch {
+throw new Error('AES ciphertext has invalid Base64 data.');
+}
+return Uint8Array.from(s, c => c.charCodeAt(0));
+}
+
+function caesarCipher(text, shift, decrypt = false) {
+let n = Number(shift);
+if (!Number.isInteger(n) || n < 0 || n > 25) {
+throw new Error('Shift must be a whole number from 0 to 25.');
+}
+if (decrypt) n = -n;
+return text.replace(/[a-z]/gi, ch => {
+const base = ch >= 'A' && ch <= 'Z' ? 65 : 97;
+return String.fromCharCode((ch.charCodeAt(0) - base + n + 260) % 26 + base);
+});
+}
+
+function vigenereCipher(text, key, decrypt = false) {
+const clean = String(key ?? '').toUpperCase().replace(/[^A-Z]/g, '');
+if (!clean) {
+throw new Error('Vigenère key must contain at least one letter A–Z.');
+}
+let j = 0;
+let out = '';
+for (const ch of text) {
+if (/[A-Za-z]/.test(ch)) {
+const base = ch >= 'A' && ch <= 'Z' ? 65 : 97;
+let shift = clean.charCodeAt(j % clean.length) - 65;
+if (decrypt) shift = -shift;
+out += String.fromCharCode((ch.charCodeAt(0) - base + shift + 26) % 26 + base);
+j++;
+} else {
+out += ch;
+}
+}
+return out;
+}
+
+function rot13(text) {
+return text.replace(/[a-z]/gi, ch =>
+String.fromCharCode((ch <= 'Z' ? 65 : 97) +
+(ch.charCodeAt(0) - (ch <= 'Z' ? 65 : 97) + 13) % 26)
+);
+}
+
+function keyBytes(keyText) {
+const clean = String(keyText ?? '').trim();
+if (!/^[0-9a-fA-F]{64}$/.test(clean)) {
+throw new Error('AES-256-GCM key must be exactly 64 hexadecimal characters (32 bytes).');
+}
+return hexToBytes(clean);
+}
+
+async function importAesKey(keyText) {
+if (!globalThis.crypto?.subtle) {
+throw new Error('Web Crypto is unavailable. Open this file in a current version of Chrome or Edge.');
+}
+return crypto.subtle.importKey(
+'raw',
+keyBytes(keyText),
+{ name: 'AES-GCM' },
+false,
+['encrypt', 'decrypt']
+);
+}
+
+function aadBytes(mode, messageId) {
+if (mode === 'none') return undefined;
+if (mode === 'messageId') return new TextEncoder().encode(messageId);
+if (mode === 'dd2MessageId') return new TextEncoder().encode('DD2.' + messageId);
+return undefined;
+}
+async function aesStandard(text, keyText, decrypt = false) {
+const key = await importAesKey(keyText);
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+if (!decrypt) {
+const iv = crypto.getRandomValues(new Uint8Array(12));
+const packed = new Uint8Array(
+await crypto.subtle.encrypt(
+{ name: 'AES-GCM', iv },
+key,
+enc.encode(text)
+)
+);
+return 'AES256GCM:v1:' + bytesToBase64(iv) + ':' + bytesToBase64(packed);
+}
+
+const p = text.trim().split(':');
+if (p.length !== 4 || p[0] !== 'AES256GCM' || p[1] !== 'v1') {
+throw new Error('Invalid AES format. Expected AES256GCM:v1:IV_BASE64:CIPHERTEXT_AND_TAG_BASE64.');
+}
+
+const iv = base64ToBytes(p[2]);
+const packed = base64ToBytes(p[3]);
+
+if (iv.length !== 12 || packed.length < 16) {
+throw new Error('Invalid AES data: expected a 12-byte IV and a 16-byte authentication tag.');
+}
+
+try {
+return dec.decode(
+await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, packed)
+);
+} catch {
+throw new Error('AES authentication failed. Check the key and ciphertext.');
+}
+}
+
+function parseDD2(record) {
+const p = record.trim().split('.');
+if (p.length !== 5 || p[0] !== 'DD2') {
+throw new Error('Invalid DD2 format. Expected DD2.MessageID.IV_HEX.TAG_HEX.CIPHERTEXT_BASE64URL.');
+}
+
+const [, messageId, ivHex, tagHex, cipherText] = p;
+
+if (!messageId) throw new Error('DD2 MessageID is missing.');
+if (!/^[0-9a-fA-F]{24}$/.test(ivHex)) {
+throw new Error('Invalid DD2 IV: expected 24 hexadecimal characters (12 bytes).');
+}
+if (!/^[0-9a-fA-F]{32}$/.test(tagHex)) {
+throw new Error('Invalid DD2 tag: expected 32 hexadecimal characters (16 bytes).');
+}
+if (!cipherText) throw new Error('DD2 ciphertext is missing.');
+
+return {
+messageId,
+iv: hexToBytes(ivHex),
+tag: hexToBytes(tagHex),
+cipher: fromBase64Url(cipherText)
+};
+}
+
+async function aesDD2Encrypt(text, keyText, messageId, aadMode) {
+const id = String(messageId ?? '').trim();
+
+if (!id || /[.\r\n]/.test(id)) {
+throw new Error('Enter a MessageID without dots or line breaks for DD2.');
+}
+
+const key = await importAesKey(keyText);
+const iv = crypto.getRandomValues(new Uint8Array(12));
+const aad = aadBytes(aadMode, id);
+
+const params = {
+name: 'AES-GCM',
+iv,
+tagLength: 128
+};
+
+if (aad) params.additionalData = aad;
+
+const packed = new Uint8Array(
+await crypto.subtle.encrypt(
+params,
+key,
+new TextEncoder().encode(text)
+)
+);
+
+const body = packed.slice(0, -16);
+const tag = packed.slice(-16);
+
+return `DD2.${id}.${bytesToHex(iv)}.${bytesToHex(tag)}.${toBase64Url(body)}`;
+}
+
+async function aesDD2Decrypt(record, keyText, aadMode) {
+const { messageId, iv, tag, cipher } = parseDD2(record);
+const key = await importAesKey(keyText);
+
+const packed = new Uint8Array(cipher.length + tag.length);
+packed.set(cipher);
+packed.set(tag, cipher.length);
+
+const aad = aadBytes(aadMode, messageId);
+const params = {
+name: 'AES-GCM',
+iv,
+tagLength: 128
+};
+
+if (aad) params.additionalData = aad;
+
+try {
+return new TextDecoder().decode(
+await crypto.subtle.decrypt(params, key, packed)
+);
+} catch {
+throw new Error('AES authentication failed. The key or AAD setting is incorrect, or the DD2 record was changed.');
+}
+}
+
+function detectFormat(text) {
+const t = text.trim();
+if (t.startsWith('DD1:')) return 'DD1';
+if (t.startsWith('DD2.')) return 'DD2';
+return 'standard';
+}
+
+async function transform(text, cipher, action, key, format, opts = {}) {
+const decrypt = action === 'Decrypt';
+let fmt = format;
+
+if (decrypt && fmt === 'auto') fmt = detectFormat(text);
+if (!decrypt && fmt === 'auto') fmt = 'standard';
+
+if (fmt === 'DD1') {
+if (cipher !== 'Vigenere') {
+throw new Error('DD1 uses Vigenère. Select Vigenère to process DD1 records.');
+}
+
+if (decrypt) {
+if (!text.trim().startsWith('DD1:')) {
+throw new Error('Invalid DD1 format. Expected the DD1: prefix.');
+}
+return vigenereCipher(
+text.trim().slice(4).replace(/^\s/, ''),
+key,
+true
+);
+}
+
+return 'DD1: ' + vigenereCipher(text, key, false);
+}
+
+if (fmt === 'DD2') {
+if (cipher !== 'AES-256-GCM') {
+throw new Error('DD2 uses AES-256-GCM. Select AES-256-GCM to process DD2 records.');
+}
+
+return decrypt
+? await aesDD2Decrypt(text, key, opts.aadMode)
+: await aesDD2Encrypt(text, key, opts.messageId, opts.aadMode);
+}
+
+if (cipher === 'Vigenere') {
+return vigenereCipher(text, key, decrypt);
+}
+
+if (cipher === 'ROT13') {
+return rot13(text);
+}
+
+if (cipher === 'AES-256-GCM') {
+return await aesStandard(text, key, decrypt);
+}
+
+throw new Error('Unsupported cipher or record format.');
+}
+
+// CSV parser handles quoted commas, doubled quotes and embedded newlines.
+function parseCSV(text) {
+text = text.replace(/^\uFEFF/, '');
+
+const rows = [];
+let row = [];
+let field = '';
+let quoted = false;
+
+for (let i = 0; i < text.length; i++) {
+const c = text[i];
+
+if (quoted) {
+if (c === '"' && text[i + 1] === '"') {
+field += '"';
+i++;
+} else if (c === '"') {
+quoted = false;
+} else {
+field += c;
+}
+} else if (c === '"' && field === '') {
+quoted = true;
+} else if (c === ',') {
+row.push(field);
+field = '';
+} else if (c === '\n') {
+row.push(field.replace(/\r$/, ''));
+rows.push(row);
+row = [];
+field = '';
+} else {
+field += c;
+}
+}
+
+if (quoted) {
+throw new Error('CSV format error: a quoted field was not closed.');
+}
+
+if (field.length || row.length) {
+row.push(field.replace(/\r$/, ''));
+rows.push(row);
+}
+
+while (rows.length && rows[rows.length - 1].every(v => v === '')) {
+rows.pop();
+}
+
+if (!rows.length) throw new Error('CSV file is empty.');
+
+const width = rows[0].length;
+
+if (rows.some(r => r.length !== width)) {
+throw new Error('CSV format error: rows do not all have the same number of columns.');
+}
+
+rows[0][0] = rows[0][0].replace(/^ï»¿/, '');
+return rows;
+}
+
+function csvEscape(v) {
+const s = String(v ?? '');
+return /[",\r\n]/.test(s)
+? '"' + s.replace(/"/g, '""') + '"'
+: s;
+}
+
+function serializeCSV(rows) {
+return rows.map(r => r.map(csvEscape).join(',')).join('\r\n');
+}
+function renderCSV() {
+const table = $('csvTable');
+table.replaceChildren();
+
+if (!csvRows) return;
+
+const thead = document.createElement('thead');
+const hr = document.createElement('tr');
+const selectTh = document.createElement('th');
+
+selectTh.textContent = 'Process?';
+hr.appendChild(selectTh);
+
+csvHeaders.forEach(h => {
+const th = document.createElement('th');
+th.textContent = h;
+hr.appendChild(th);
+});
+
+thead.appendChild(hr);
+table.appendChild(thead);
+
+const tbody = document.createElement('tbody');
+
+csvRows.slice(1).forEach((r, i) => {
+const tr = document.createElement('tr');
+const td = document.createElement('td');
+const cb = document.createElement('input');
+
+cb.type = 'checkbox';
+cb.className = 'row-check';
+cb.checked = false;
+cb.dataset.row = String(i + 1);
+
+cb.addEventListener('change', () => {
+updateRowCount();
+refreshCSVInput();
+});
+
+td.appendChild(cb);
+tr.appendChild(td);
+
+r.forEach(v => {
+const cell = document.createElement('td');
+cell.textContent = v;
+tr.appendChild(cell);
+});
+
+tbody.appendChild(tr);
+});
+
+table.appendChild(tbody);
+updateRowCount();
+}
+
+function updateRowCount() {
+const checks = [...document.querySelectorAll('.row-check')];
+$('rowCount').textContent =
+checks.filter(c => c.checked).length + ' of ' +
+checks.length + ' rows selected';
+}
+
+function selectedRows() {
+return [...document.querySelectorAll('.row-check:checked')]
+.map(c => Number(c.dataset.row));
+}
+
+function refreshCSVInput() {
+if (!csvRows) return;
+
+const chosen = selectedRows();
+const col = Number($('messageColumn').value);
+
+$('inputText').value =
+chosen.length === 1 ? (csvRows[chosen[0]][col] ?? '') : '';
+}
+
+function updateMessageColumns() {
+const sel = $('messageColumn');
+sel.disabled = false;
+sel.replaceChildren();
+
+csvHeaders.forEach((h, i) => {
+const op = document.createElement('option');
+op.value = String(i);
+op.textContent = h || `Column ${i + 1}`;
+sel.appendChild(op);
+});
+
+const preferred = csvHeaders.findIndex(h =>
+/^(content|message|text|body)$/i.test(h.trim()) ||
+/message|content/i.test(h)
+);
+
+if (preferred >= 0) sel.value = String(preferred);
+}
+
+function downloadFile(name, content, type) {
+const blob = new Blob([content], { type });
+const url = URL.createObjectURL(blob);
+const a = document.createElement('a');
+
+a.href = url;
+a.download = name;
+a.click();
+
+setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function frequencies(text) {
+const counts = Array(26).fill(0);
+let total = 0;
+
+for (const ch of text.toUpperCase()) {
+const n = ch.charCodeAt(0) - 65;
+
+if (n >= 0 && n < 26) {
+counts[n]++;
+total++;
+}
+}
+
+return counts.map(n => total ? 100 * n / total : 0);
+}
+
+function drawChart(before = '', after = '') {
+const c = $('frequencyChart');
+const ctx = c.getContext('2d');
+const w = c.width;
+const h = c.height;
+
+ctx.clearRect(0, 0, w, h);
+
+const a = frequencies(before);
+const b = frequencies(after);
+const max = Math.max(5, ...a, ...b);
+
+const left = 48;
+const right = 15;
+const top = 24;
+const bottom = 42;
+const ph = h - top - bottom;
+const pw = w - left - right;
+
+ctx.font = '12px Arial';
+ctx.fillStyle = '#536071';
+ctx.strokeStyle = '#dce2ea';
+
+for (let k = 0; k <= 5; k++) {
+const y = top + ph * k / 5;
+
+ctx.beginPath();
+ctx.moveTo(left, y);
+ctx.lineTo(w - right, y);
+ctx.stroke();
+
+ctx.fillText((max * (1 - k / 5)).toFixed(0) + '%', 5, y + 4);
+}
+
+const group = pw / 26;
+const bw = Math.max(2, group * .32);
+
+for (let i = 0; i < 26; i++) {
+const x = left + i * group + group * .15;
+const ha = a[i] / max * ph;
+const hb = b[i] / max * ph;
+
+ctx.fillStyle = '#4779bd';
+ctx.fillRect(x, top + ph - ha, bw, ha);
+
+ctx.fillStyle = '#e39a43';
+ctx.fillRect(x + bw + 2, top + ph - hb, bw, hb);
+
+ctx.fillStyle = '#344054';
+ctx.fillText(String.fromCharCode(65 + i), x - 1, h - 17);
+}
+
+ctx.fillStyle = '#4779bd';
+ctx.fillRect(left, 5, 12, 8);
+
+ctx.fillStyle = '#344054';
+ctx.fillText('Original', left + 17, 13);
+
+ctx.fillStyle = '#e39a43';
+ctx.fillRect(left + 90, 5, 12, 8);
+
+ctx.fillStyle = '#344054';
+ctx.fillText('Encrypted', left + 107, 13);
+}
+
+function updateSettings() {
+const cipher = $('cipher').value;
+const action = $('action').value;
+const fmt = $('recordFormat').value;
+
+$('keyField').hidden = cipher === 'ROT13';
+
+$('messageIdField').hidden = !(
+cipher === 'AES-256-GCM' &&
+action === 'Encrypt' &&
+fmt === 'DD2'
+);
+
+$('aadField').hidden = !(
+cipher === 'AES-256-GCM' &&
+(fmt === 'DD2' || (action === 'Decrypt' && fmt === 'auto'))
+);
+
+$('cipherHint').textContent =
+cipher === 'Vigenere'
+? 'Vigenère uses a repeating letter key and preserves case, spaces and punctuation. DD1 records begin with DD1:.'
+: cipher === 'AES-256-GCM'
+? 'AES-256-GCM uses a 64-hex-character key, a unique 12-byte IV and a 16-byte authentication tag. DD2 records contain MessageID, IV, tag and Base64URL ciphertext.'
+: 'ROT13 shifts each Latin letter by 13 places. It requires no key and is not secure encryption.';
+}
+
+$('cipher').addEventListener('change', updateSettings);
+$('action').addEventListener('change', updateSettings);
+$('recordFormat').addEventListener('change', updateSettings);
+
+$('fileInput').addEventListener('change', async e => {
+clearStatus();
+
+const file = e.target.files[0];
+if (!file) return;
+
+csvFileName = file.name.replace(/\.[^.]+$/, '') + '_processed.csv';
+
+try {
+const content = await file.text();
+
+if (file.name.toLowerCase().endsWith('.csv')) {
+const parsed = parseCSV(content);
+
+if (parsed.length < 2) {
+throw new Error('CSV needs a header row and at least one data row.');
+}
+
+csvRows = parsed.map(r => r.slice());
+csvHeaders = csvRows[0].slice();
+
+updateMessageColumns();
+renderCSV();
+
+$('csvArea').hidden = false;
+$('inputText').value = '';
+lastCsvOutput = null;
+$('downloadCsvBtn').disabled = true;
+
+showStatus(
+`CSV loaded: ${csvRows.length - 1} data rows. Select the message column and the rows to process.`
+);
+} else {
+csvRows = null;
+csvHeaders = null;
+lastCsvOutput = null;
+
+$('csvArea').hidden = true;
+$('messageColumn').disabled = true;
+$('inputText').value = content;
+$('downloadCsvBtn').disabled = true;
+
+showStatus('TXT file loaded. Its text is ready to process.');
+}
+} catch (err) {
+showStatus(err.message, 'error');
+}
+});
+
+$('messageColumn').addEventListener('change', refreshCSVInput);
+
+$('selectAllRows').addEventListener('click', () => {
+document.querySelectorAll('.row-check').forEach(c => c.checked = true);
+updateRowCount();
+refreshCSVInput();
+});
+
+$('selectNoRows').addEventListener('click', () => {
+document.querySelectorAll('.row-check').forEach(c => c.checked = false);
+updateRowCount();
+refreshCSVInput();
+});
+
+$('processBtn').addEventListener('click', async () => {
+clearStatus();
+
+const cipher = $('cipher').value;
+const action = $('action').value;
+const key = $('key').value.trim();
+const format = $('recordFormat').value;
+const manual = $('inputText').value;
+
+const opts = {
+messageId: $('messageId').value,
+aadMode: $('aadMode').value
+};
+
+try {
+const chosen = csvRows ? selectedRows() : [];
+const col = csvRows ? Number($('messageColumn').value) : -1;
+
+const isSelectedRowText = Boolean(
+csvRows &&
+chosen.length === 1 &&
+manual === (csvRows[chosen[0]][col] ?? '')
+);
+
+if (manual.trim() && !isSelectedRowText) {
+const result = await transform(
+manual, cipher, action, key, format, opts
+);
+
+$('originalView').value = manual;
+$('outputText').value = result;
+
+if (
+cipher === 'Vigenere' &&
+action === 'Encrypt' &&
+detectFormat(manual) !== 'DD1'
+) {
+drawChart(
+manual,
+format === 'DD1' ? result.slice(5) : result
+);
+}
+
+showStatus('Text processed successfully.');
+return;
+}
+
+if (!csvRows) {
+throw new Error('Enter or paste text, or upload a CSV/TXT file.');
+}
+
+if (!chosen.length) {
+throw new Error('Select at least one CSV row, or paste a message into the text box.');
+}
+
+const extra = [
+'ProcessingCipher',
+'ProcessingAction',
+'ProcessingResult',
+'ProcessingStatus'
+];
+
+const baseHeaders = csvHeaders.slice();
+const outHeaders = baseHeaders.concat(extra);
+const out = [outHeaders];
+
+const resultLines = [];
+const originalLines = [];
+
+for (let i = 1; i < csvRows.length; i++) {
+const row = csvRows[i].slice();
+
+if (!chosen.includes(i)) {
+out.push(row.concat(['', '', '', 'Not processed']));
+continue;
+}
+
+const original = row[col] ?? '';
+originalLines.push(original);
+
+try {
+const rowIdIndex = csvHeaders.findIndex(
+h => h.trim().toLowerCase() === 'messageid'
+);
+
+const rowId = rowIdIndex >= 0 ? row[rowIdIndex] : '';
+
+const rowOpts = {
+...opts,
+messageId: opts.messageId || rowId
+};
+
+const result = await transform(
+original, cipher, action, key, format, rowOpts
+);
+
+out.push(row.concat([cipher, action, result, 'Success']));
+resultLines.push(result);
+} catch (err) {
+out.push(row.concat([
+cipher,
+action,
+'',
+'Error: ' + err.message
+]));
+
+resultLines.push('Error: ' + err.message);
+}
+}
+
+$('originalView').value = originalLines.join('\n\n');
+$('outputText').value = resultLines.join('\n\n');
+
+lastCsvOutput = out;
+$('downloadCsvBtn').disabled = false;
+
+showStatus(
+`Processed ${chosen.length} selected CSV row(s). Unselected rows are retained and marked Not processed.`
+);
+
+if (cipher === 'Vigenere' && action === 'Encrypt') {
+drawChart($('originalView').value, $('outputText').value);
+}
+
+} catch (err) {
+showStatus(err.message, 'error');
+}
+});
+
+$('copyBtn').addEventListener('click', async () => {
+const t = $('outputText').value;
+
+if (!t) {
+showStatus('There is no result to copy.', 'error');
+return;
+}
+
+try {
+await navigator.clipboard.writeText(t);
+showStatus('Result copied to clipboard.');
+} catch {
+$('outputText').focus();
+$('outputText').select();
+
+showStatus(
+'Clipboard access was blocked. The result is selected; press Ctrl+C to copy.',
+'error'
+);
+}
+});
+
+$('clearBtn').addEventListener('click', () => {
+$('inputText').value = '';
+$('outputText').value = '';
+$('originalView').value = '';
+$('key').value = '';
+$('messageId').value = '';
+$('fileInput').value = '';
+
+csvRows = null;
+csvHeaders = null;
+lastCsvOutput = null;
+
+$('csvArea').hidden = true;
+$('csvTable').replaceChildren();
+$('messageColumn').disabled = true;
+$('messageColumn').replaceChildren(new Option('Upload a CSV first'));
+$('downloadCsvBtn').disabled = true;
+
+clearStatus();
+drawChart();
+});
+
+$('downloadTxtBtn').addEventListener('click', () => {
+if (!$('outputText').value) {
+showStatus('There is no result to download.', 'error');
+return;
+}
+
+downloadFile(
+'cipher_result.txt',
+$('outputText').value,
+'text/plain;charset=utf-8'
+);
+});
+
+$('downloadCsvBtn').addEventListener('click', () => {
+if (!lastCsvOutput) {
+showStatus('Process a CSV before downloading it.', 'error');
+return;
+}
+
+downloadFile(
+csvFileName,
+'\uFEFF' + serializeCSV(lastCsvOutput),
+'text/csv;charset=utf-8'
+);
+});
+
+updateSettings();
+drawChart();
+
+</script>
+</body>
+</html>
